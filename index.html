@@ -1,0 +1,1752 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Study Buddy - ArXiv-style Intelligent Notebook LLM</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Lucide Icons (CDN) -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- PDF.js for parsing PDF content in-browser and rendering on Canvas -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
+    <script>
+        // Set worker for PDF.js
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
+    </script>
+    <style>
+        /* ArXiv Classic Minimalist Fonts & Styling */
+        body {
+            font-family: 'Cambria', 'Georgia', 'Times New Roman', serif;
+            background-color: #f4f4f0; /* Classic cream/paper background */
+        }
+        .sans-font {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+        }
+        /* Hide scrollbars but keep functionality */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+        /* Custom loading animation */
+        .typing-indicator span {
+            display: inline-block;
+            width: 6px;
+            height: 6px;
+            background-color: #4b5563;
+            border-radius: 50%;
+            margin-right: 3px;
+            animation: bob 1.4s infinite ease-in-out both;
+        }
+        .typing-indicator span:nth-child(1) { animation-delay: -0.32s; }
+        .typing-indicator span:nth-child(2) { animation-delay: -0.16s; }
+        @keyframes bob {
+            0%, 80%, 100% { transform: scale(0); }
+            40% { transform: scale(1.0); }
+        }
+        /* Transition properties for collapsing sidebars */
+        .sidebar-transition {
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        /* Perspective and 3D utilities for Flashcard flipping */
+        .perspective-1000 {
+            perspective: 1000px;
+        }
+        .transform-style-3d {
+            transform-style: preserve-3d;
+        }
+        .backface-hidden {
+            backface-visibility: hidden;
+            -webkit-backface-visibility: hidden;
+        }
+        .rotate-y-180 {
+            transform: rotateY(180deg);
+        }
+    </style>
+</head>
+<body class="h-screen flex flex-col overflow-hidden text-[#111111]">
+
+    <!-- TOP HEADER (arXiv Style) -->
+    <header class="sans-font bg-white border-b border-[#dddddd] px-6 py-3 flex items-center justify-between shadow-sm z-10 shrink-0">
+        <div class="flex items-center space-x-3">
+            <span class="text-xs bg-[#b31b1b] text-white font-bold px-2 py-0.5 tracking-wider rounded">arXiv.org</span>
+            <div class="h-5 w-[1px] bg-gray-300"></div>
+            <div>
+                <h1 class="text-lg font-bold tracking-tight text-[#222]">Study Buddy</h1>
+                <p class="text-xxs text-gray-500 -mt-1 font-mono">v2.5-flash-study-notebook</p>
+            </div>
+        </div>
+
+        <!-- API Connection Bar -->
+        <div class="flex items-center space-x-3">
+            <div class="relative flex items-center">
+                <span class="absolute left-3 text-gray-400">
+                    <i data-lucide="key" class="w-4 h-4"></i>
+                </span>
+                <input 
+                    type="password" 
+                    id="api-key-input" 
+                    placeholder="Enter Gemini API Key..." 
+                    class="w-48 lg:w-64 pl-9 pr-3 py-1.5 text-xs border border-gray-300 rounded focus:outline-none focus:ring-1 focus:ring-gray-600 font-mono bg-[#fafafa]"
+                />
+            </div>
+            
+            <button 
+                id="btn-connect" 
+                onclick="connectAPI()"
+                class="bg-[#222222] hover:bg-black text-white text-xs font-semibold px-3 py-1.5 rounded transition-all flex items-center space-x-1.5 shadow-sm"
+            >
+                <span>Connect</span>
+            </button>
+            
+            <button 
+                id="btn-disconnect" 
+                onclick="disconnectAPI()"
+                class="bg-gray-100 hover:bg-red-50 text-red-600 border border-gray-200 text-xs font-semibold px-3 py-1.5 rounded transition-all flex items-center space-x-1.5 opacity-50 cursor-not-allowed"
+                disabled
+            >
+                <span>Disconnect</span>
+            </button>
+
+            <!-- Status Indicator Light -->
+            <div class="flex items-center space-x-1.5 ml-1 bg-gray-50 px-2 py-1 rounded border border-gray-200">
+                <span id="status-dot" class="w-3 h-3 rounded-full bg-red-500 animate-pulse"></span>
+                <span id="status-text" class="text-[10px] font-mono uppercase text-gray-600 tracking-wider">Disconnected</span>
+            </div>
+        </div>
+    </header>
+
+    <!-- MAIN INTERFACE LAYOUT -->
+    <div class="flex-1 flex overflow-hidden relative">
+        
+        <!-- LEFT SIDEBAR: Document Manager -->
+        <aside id="left-sidebar" class="sans-font w-64 lg:w-72 bg-white border-r border-[#dddddd] flex flex-col shrink-0 sidebar-transition relative z-10">
+            <!-- Header section of left sidebar -->
+            <div class="p-4 border-b border-gray-100 bg-[#fbfbfb]">
+                <h2 class="text-sm font-bold text-gray-700 uppercase tracking-wider flex items-center gap-2">
+                    <i data-lucide="folder-open" class="w-4 h-4 text-[#b31b1b]"></i>
+                    Study Library
+                </h2>
+                <p class="text-xs text-gray-500 mt-1">Upload lecture slides, chapters, syllabus sheets, or homework guidance files.</p>
+            </div>
+
+            <!-- Upload Area -->
+            <div class="p-4">
+                <label class="group flex flex-col items-center justify-center w-full h-28 border-2 border-dashed border-gray-300 rounded-lg cursor-pointer bg-gray-50 hover:bg-red-50/20 hover:border-red-300 transition-all">
+                    <div class="flex flex-col items-center justify-center pt-3 pb-4 text-center px-4">
+                        <i data-lucide="cloud-upload" class="w-6 h-6 text-gray-400 group-hover:text-[#b31b1b] mb-1 transition-colors"></i>
+                        <p class="text-[11px] font-semibold text-gray-600">Click to upload study material</p>
+                        <p class="text-[9px] text-gray-400 mt-0.5 font-mono">PDF slides, chapters, notes</p>
+                    </div>
+                    <input id="pdf-uploader" type="file" class="hidden" accept="application/pdf" multiple onchange="handlePDFUpload(event)" />
+                </label>
+            </div>
+
+            <!-- Active Document Counters/Utilities -->
+            <div class="px-4 py-2 bg-gray-50 border-y border-gray-100 flex items-center justify-between text-xs">
+                <span class="text-gray-500 font-medium">Selected Materials</span>
+                <button onclick="selectAllDocuments(true)" class="text-[#b31b1b] hover:underline font-semibold text-[11px]">Select All</button>
+            </div>
+
+            <!-- Uploaded Document List (Scrollable) -->
+            <div id="document-list-container" class="flex-1 overflow-y-auto p-3 space-y-2 no-scrollbar">
+                <!-- Fallback empty state -->
+                <div id="no-documents-state" class="text-center py-12 px-4">
+                    <i data-lucide="file-text" class="w-10 h-10 text-gray-300 mx-auto mb-2"></i>
+                    <p class="text-xs text-gray-400 font-medium">No files uploaded yet.</p>
+                    <p class="text-[10px] text-gray-400 mt-1">Your uploaded textbooks, homework sheets, or slides will show up here.</p>
+                </div>
+            </div>
+
+            <!-- Total stats tracker -->
+            <div class="p-3 bg-gray-50 border-t border-gray-100 flex justify-between items-center text-[10px] text-gray-500 font-mono">
+                <span>Total Files: <strong id="stats-total-docs" class="text-gray-700">0</strong></span>
+                <span>Active Words: <strong id="stats-total-words" class="text-gray-700">0</strong></span>
+            </div>
+        </aside>
+
+        <!-- CENTER AREA: Document Viewer -->
+        <main class="flex-1 bg-[#f4f4f0] p-4 lg:p-6 flex flex-col overflow-hidden relative min-w-0">
+            <div class="flex items-center justify-between pb-3 mb-3 border-b border-gray-300 shrink-0">
+                <div class="flex items-center space-x-3 min-w-0 flex-1 mr-4">
+                    <!-- Toggle library sidebar button -->
+                    <button onclick="toggleLeftSidebar()" class="p-1.5 text-gray-500 hover:text-[#b31b1b] hover:bg-white rounded border border-gray-200 shadow-sm transition shrink-0" title="Toggle Library panel">
+                        <i id="toggle-library-icon" data-lucide="menu" class="w-4 h-4"></i>
+                    </button>
+                    <i data-lucide="eye" class="w-4 h-4 text-gray-600 shrink-0"></i>
+                    <!-- Title gets safely truncated so layout doesn't crash -->
+                    <h2 class="text-sm lg:text-base font-bold text-gray-800 truncate" id="viewer-title" title="No Document Selected">Document Viewer</h2>
+                </div>
+                
+                <!-- Controls for Page view & Scale zoom triggers -->
+                <div class="sans-font flex items-center space-x-2 text-xs shrink-0">
+                    <div id="pdf-navigation-controls" class="hidden flex items-center space-x-2 bg-white px-2 py-1 rounded border border-gray-200 shadow-sm mr-1">
+                        <!-- Navigation pages -->
+                        <button onclick="prevPage()" class="p-1 hover:bg-gray-100 text-gray-700 rounded transition" title="Previous Page">
+                            <i data-lucide="chevron-left" class="w-3.5 h-3.5"></i>
+                        </button>
+                        <span id="page-num-indicator" class="text-gray-700 font-mono font-medium text-[11px] select-none">Page 1 of 1</span>
+                        <button onclick="nextPage()" class="p-1 hover:bg-gray-100 text-gray-700 rounded transition" title="Next Page">
+                            <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
+                        </button>
+                        <div class="h-4 w-[1px] bg-gray-300 mx-1"></div>
+                        
+                        <!-- Zoom Controls -->
+                        <button onclick="zoomOut()" class="p-1 hover:bg-gray-100 text-gray-700 rounded transition" title="Zoom Out">
+                            <i data-lucide="zoom-out" class="w-3.5 h-3.5"></i>
+                        </button>
+                        <span id="zoom-indicator" class="text-gray-700 font-mono font-medium text-[11px] select-none">100%</span>
+                        <button onclick="zoomIn()" class="p-1 hover:bg-gray-100 text-gray-700 rounded transition" title="Zoom In">
+                            <i data-lucide="zoom-in" class="w-3.5 h-3.5"></i>
+                        </button>
+                        <button onclick="resetZoom()" class="p-1 hover:bg-gray-100 text-gray-700 rounded transition" title="Fit Width">
+                            <i data-lucide="maximize" class="w-3.5 h-3.5"></i>
+                        </button>
+                    </div>
+                    
+                    <button id="btn-fullscreen-view" onclick="toggleFullscreenViewer()" class="p-1.5 text-gray-500 hover:text-black hover:bg-white rounded border border-gray-200 shadow-sm transition" title="Toggle Fullscreen">
+                        <i data-lucide="maximize-2" class="w-4 h-4"></i>
+                    </button>
+                    <!-- Toggle chatbot sidebar button -->
+                    <button onclick="toggleRightSidebar()" class="p-1.5 text-gray-500 hover:text-[#b31b1b] hover:bg-white rounded border border-gray-200 shadow-sm transition shrink-0" title="Toggle Chat Panel">
+                        <i id="toggle-chat-icon" data-lucide="message-square" class="w-4 h-4"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- The Viewer Body Box -->
+            <div class="flex-1 bg-[#eaeae6] border border-gray-300 rounded shadow-inner overflow-hidden flex flex-col items-center justify-center relative">
+                <!-- PDF Canvas View container -->
+                <div id="pdf-viewer-container" class="w-full h-full hidden bg-[#525659] overflow-auto p-4 flex flex-col items-center justify-start">
+                    <!-- Dynamic High Definition PDF.js canvas targets -->
+                </div>
+
+                <!-- Fallback/Instructions Graphic when no document is active -->
+                <div id="viewer-empty-state" class="text-center p-8 max-w-md">
+                    <div class="w-16 h-16 bg-white rounded-full flex items-center justify-center mx-auto shadow-sm mb-4 border border-gray-200 animate-pulse">
+                        <i data-lucide="book-open" class="w-8 h-8 text-[#b31b1b]"></i>
+                    </div>
+                    <h3 class="text-lg font-bold text-gray-800">No Document Active</h3>
+                    <p class="text-sm text-gray-500 mt-2 font-serif">Select an uploaded textbook, study guide, or slide set on the left to read and annotate pages while discussing key topics with your tutor.</p>
+                </div>
+            </div>
+        </main>
+
+        <!-- RIGHT SIDEBAR: Gemini Study Chatbot & Interactive Suite -->
+        <aside id="right-sidebar" class="sans-font w-80 lg:w-[380px] bg-white border-l border-[#dddddd] flex flex-col shrink-0 sidebar-transition relative z-10">
+            <!-- Chat Header -->
+            <div class="p-4 border-b border-gray-100 flex items-center justify-between bg-[#fbfbfb] shrink-0">
+                <div class="flex items-center space-x-2">
+                    <div class="w-2.5 h-2.5 bg-[#b31b1b] rounded-full"></div>
+                    <div>
+                        <h2 class="text-sm font-bold text-gray-700 uppercase tracking-wider">AI Study Desk</h2>
+                        <p class="text-[10px] text-gray-500 -mt-0.5">Powered by Gemini 2.5 Flash</p>
+                    </div>
+                </div>
+                <!-- Clear Chat & Quick Settings -->
+                <div class="flex items-center space-x-2">
+                    <button onclick="clearChatHistory()" class="p-1 text-gray-400 hover:text-red-500 rounded transition" title="Clear Chat Session">
+                        <i data-lucide="trash-2" class="w-4 h-4"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- TAB CONTROLLER (Chat / Flashcards / Practice Quiz) -->
+            <div class="flex border-b border-gray-200 bg-gray-50 text-[11px] text-gray-500 font-bold shrink-0">
+                <button onclick="switchTab('chat')" id="tab-chat" class="flex-1 py-2.5 text-center border-b-2 border-[#b31b1b] text-gray-900 flex items-center justify-center gap-1.5 transition">
+                    <i data-lucide="message-square" class="w-3.5 h-3.5"></i> Chat
+                </button>
+                <button onclick="switchTab('flashcards')" id="tab-flashcards" class="flex-1 py-2.5 text-center border-b-2 border-transparent hover:text-gray-800 flex items-center justify-center gap-1.5 transition">
+                    <i data-lucide="layers" class="w-3.5 h-3.5"></i> Flashcards
+                </button>
+                <button onclick="switchTab('quiz')" id="tab-quiz" class="flex-1 py-2.5 text-center border-b-2 border-transparent hover:text-gray-800 flex items-center justify-center gap-1.5 transition">
+                    <i data-lucide="award" class="w-3.5 h-3.5"></i> Practice Exam
+                </button>
+            </div>
+
+            <!-- PANEL 1: CLASSIC TUTOR CHAT PANEL -->
+            <div id="panel-chat" class="flex-1 flex flex-col overflow-hidden">
+                <!-- Study Context Quick Action Panel -->
+                <div class="p-3 bg-red-50/40 border-b border-red-100 flex flex-wrap gap-1.5 shrink-0">
+                    <span class="text-[10px] text-[#b31b1b] font-bold uppercase w-full mb-1 tracking-wider">Tutor Shortcuts</span>
+                    <button onclick="triggerQuickCommand('Create an organized, step-by-step revision summary of this study material.')" class="text-[10px] bg-white hover:bg-red-50 text-gray-700 px-2 py-1 rounded border border-gray-200 shadow-sm transition">
+                        📝 Create Study Guide
+                    </button>
+                    <button onclick="triggerQuickCommand('Explain the core concepts and terms in plain English with easy-to-understand analogies.')" class="text-[10px] bg-white hover:bg-red-50 text-gray-700 px-2 py-1 rounded border border-gray-200 shadow-sm transition">
+                        💡 Explain Key Concepts
+                    </button>
+                </div>
+
+                <!-- Messages Window -->
+                <div id="chat-messages-container" class="flex-1 overflow-y-auto p-4 space-y-4 bg-gray-50/50">
+                    <!-- Welcome Assistant Message -->
+                    <div class="flex space-x-2.5 max-w-[90%]">
+                        <div class="w-7 h-7 bg-[#b31b1b] text-white rounded-full flex items-center justify-center text-xs font-bold shrink-0">
+                            SB
+                        </div>
+                        <div class="bg-white p-3 rounded-lg border border-gray-100 shadow-sm">
+                            <p class="text-xs text-gray-800 leading-relaxed">
+                                Welcome! I am your <strong>Study Buddy</strong>. 
+                            </p>
+                            <p class="text-xs text-gray-800 mt-2 leading-relaxed">
+                                Upload your lecture slides, class notes, or chapters in the library panel, input your API key, and let's master these materials together!
+                            </p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Input area -->
+                <div class="p-3 border-t border-gray-100 bg-white shrink-0">
+                    <div class="relative flex items-end bg-gray-50 rounded-lg border border-gray-200 focus-within:ring-1 focus-within:ring-gray-400 focus-within:border-gray-400 p-1.5">
+                        <textarea 
+                            id="chat-input" 
+                            rows="2" 
+                            onkeydown="handleChatSubmit(event)"
+                            placeholder="Ask Study Buddy about slide content, core equations, definitions..." 
+                            class="flex-1 bg-transparent resize-none border-0 focus:ring-0 text-xs text-gray-800 pl-2 pr-10 py-1.5 focus:outline-none placeholder-gray-400"
+                        ></textarea>
+                        
+                        <button 
+                            id="btn-send"
+                            onclick="sendUserPrompt()"
+                            class="absolute right-2 bottom-2 bg-gray-800 hover:bg-black text-white p-1.5 rounded transition shadow-sm"
+                        >
+                            <i data-lucide="send" class="w-3.5 h-3.5"></i>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- PANEL 2: INTERACTIVE FLASHCARDS PANEL -->
+            <div id="panel-flashcards" class="flex-1 hidden flex-col overflow-hidden bg-gray-50/50 p-4">
+                <!-- State: Empty / No Flashcards Generated -->
+                <div id="flashcards-empty-state" class="flex-1 flex flex-col items-center justify-center text-center p-6 space-y-4">
+                    <div class="w-12 h-12 bg-white rounded-full flex items-center justify-center border border-gray-200 shadow-xs">
+                        <i data-lucide="layers" class="w-6 h-6 text-[#b31b1b]"></i>
+                    </div>
+                    <div>
+                        <h3 class="text-xs font-bold text-gray-800">No Flashcards Generated</h3>
+                        <p class="text-[11px] text-gray-400 mt-1 leading-relaxed">Create highly customized active-recall cards matching the specific slides and materials selected in your library.</p>
+                    </div>
+                    <button onclick="generateFlashcardsFromAI()" class="w-full bg-[#b31b1b] hover:bg-red-800 text-white text-xs font-bold py-2 px-4 rounded transition-all shadow-sm flex items-center justify-center gap-2">
+                        <i data-lucide="sparkles" class="w-4 h-4"></i> Generate Active Recall Deck
+                    </button>
+                </div>
+
+                <!-- State: Loading Flashcards -->
+                <div id="flashcards-loading-state" class="flex-1 hidden flex-col items-center justify-center text-center p-6 space-y-3">
+                    <div class="animate-spin rounded-full h-8 w-8 border-b-2 border-[#b31b1b]"></div>
+                    <span class="text-xs font-mono font-semibold text-gray-600">Extracting high-yield concepts...</span>
+                    <span class="text-[10px] text-gray-400">Gemini is structuring your interactive desk cards...</span>
+                </div>
+
+                <!-- State: Render Active Deck -->
+                <div id="flashcards-active-state" class="flex-1 hidden flex-col justify-between space-y-4">
+                    <div class="flex items-center justify-between text-[11px] font-mono text-gray-400">
+                        <span id="flashcard-progress-text">Card 1 of 10</span>
+                        <button onclick="generateFlashcardsFromAI()" class="text-[#b31b1b] hover:underline flex items-center gap-1">
+                            <i data-lucide="refresh-cw" class="w-3 h-3"></i> Re-generate
+                        </button>
+                    </div>
+
+                    <!-- Perfect 3D Flip Card Container -->
+                    <div class="perspective-1000 w-full h-64 cursor-pointer select-none" onclick="flipFlashcard()">
+                        <div id="flashcard-inner" class="relative w-full h-full text-center transition-transform duration-500 transform-style-3d shadow-md border border-gray-200 rounded-xl bg-white flex items-center justify-center p-6">
+                            <!-- Front Side (Question) -->
+                            <div class="absolute inset-0 backface-hidden flex flex-col justify-between p-6 bg-white rounded-xl">
+                                <span class="text-[10px] text-gray-400 font-mono tracking-wider uppercase">Active Recall Question</span>
+                                <div id="flashcard-front-text" class="text-sm font-semibold text-gray-800 my-auto px-2 leading-relaxed">
+                                    Loading Question...
+                                </div>
+                                <span class="text-[10px] text-red-500 font-semibold flex items-center justify-center gap-1">
+                                    <i data-lucide="mouse-pointer" class="w-3 h-3"></i> Click Card to Reveal Answer
+                                </span>
+                            </div>
+                            <!-- Back Side (Answer) -->
+                            <div class="absolute inset-0 backface-hidden rotate-y-180 flex flex-col justify-between p-6 bg-red-50/20 rounded-xl border border-red-100">
+                                <span class="text-[10px] text-[#b31b1b] font-mono tracking-wider uppercase">Verified Answer</span>
+                                <div id="flashcard-back-text" class="text-xs font-serif text-gray-700 my-auto px-2 leading-relaxed">
+                                    Loading Answer...
+                                </div>
+                                <span class="text-[10px] text-gray-400">Click to Flip Back</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Slide Navigation -->
+                    <div class="flex gap-2">
+                        <button onclick="prevFlashcard()" class="flex-1 bg-white hover:bg-gray-100 text-gray-700 border border-gray-200 text-xs font-semibold py-2 rounded transition flex items-center justify-center gap-1">
+                            <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i> Prev
+                        </button>
+                        <button onclick="nextFlashcard()" class="flex-1 bg-gray-800 hover:bg-black text-white text-xs font-semibold py-2 rounded transition flex items-center justify-center gap-1">
+                            Next <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- PANEL 3: INTERACTIVE PRACTICE EXAM -->
+            <div id="panel-quiz" class="flex-1 hidden flex-col overflow-hidden bg-gray-50/50 p-4">
+                <!-- State: Empty / No Quiz Generated -->
+                <div id="quiz-empty-state" class="flex-1 flex flex-col items-center justify-center text-center p-6 space-y-4">
+                    <div class="w-12 h-12 bg-white rounded-full flex items-center justify-center border border-gray-200 shadow-xs">
+                        <i data-lucide="award" class="w-6 h-6 text-[#b31b1b]"></i>
+                    </div>
+                    <div>
+                        <h3 class="text-xs font-bold text-gray-800">Interactive Exam Mode</h3>
+                        <p class="text-[11px] text-gray-400 mt-1 leading-relaxed">Generate challenging, high-yield multiple choice exam questions complete with score evaluation and expert visual grading cards.</p>
+                    </div>
+                    <button onclick="generateQuizFromAI()" class="w-full bg-[#b31b1b] hover:bg-red-800 text-white text-xs font-bold py-2 px-4 rounded transition-all shadow-sm flex items-center justify-center gap-2">
+                        <i data-lucide="sparkles" class="w-4 h-4"></i> Generate Practice Exam
+                    </button>
+                </div>
+
+                <!-- State: Loading Quiz -->
+                <div id="quiz-loading-state" class="flex-1 hidden flex-col items-center justify-center text-center p-6 space-y-3">
+                    <div class="animate-spin rounded-full h-8 w-8 border-b-2 border-[#b31b1b]"></div>
+                    <span class="text-xs font-mono font-semibold text-gray-600">Drafting practice questions...</span>
+                    <span class="text-[10px] text-gray-400">Gemini is structuring your interactive multiple choice quiz...</span>
+                </div>
+
+                <!-- State: Render Active Quiz Question -->
+                <div id="quiz-active-state" class="flex-1 hidden overflow-y-auto no-scrollbar space-y-4">
+                    <div id="quiz-question-card" class="bg-white rounded-xl border border-gray-200 shadow-xs p-5 flex flex-col space-y-4">
+                        <div class="flex justify-between items-center text-[10px] font-mono text-gray-400">
+                            <span>Question <span id="quiz-q-current">1</span> of <span id="quiz-q-total">5</span></span>
+                            <span id="quiz-score-badge" class="bg-gray-100 px-2 py-0.5 rounded font-bold text-gray-700">Score: 0</span>
+                        </div>
+                        <h3 id="quiz-question-text" class="text-xs font-bold text-gray-800 leading-relaxed font-sans">
+                            Question text goes here?
+                        </h3>
+                        <div id="quiz-options-container" class="space-y-2">
+                            <!-- Option buttons dynamically generated -->
+                        </div>
+                        <div id="quiz-explanation-box" class="hidden bg-gray-50 border border-gray-200 rounded-lg p-3.5 mt-3 animate-fade-in">
+                            <h4 id="quiz-status-title" class="text-[11px] font-bold mb-1">Correct!</h4>
+                            <p id="quiz-explanation-text" class="text-[11px] text-gray-600 leading-relaxed font-sans">
+                                Explanation text goes here.
+                            </p>
+                        </div>
+                        <button id="btn-quiz-next" onclick="nextQuizQuestion()" class="hidden w-full bg-gray-800 hover:bg-black text-white text-xs font-semibold py-2 rounded transition-all mt-4 flex items-center justify-center gap-1.5">
+                            <span>Next Question</span> <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- State: Render Final Score Results -->
+                <div id="quiz-results-state" class="flex-1 hidden flex-col justify-center items-center text-center p-6 space-y-4">
+                    <div id="quiz-results-card" class="bg-white rounded-xl border border-gray-200 shadow-sm p-6 text-center flex flex-col items-center justify-center space-y-4 w-full">
+                        <div class="w-14 h-14 bg-red-50 rounded-full flex items-center justify-center text-[#b31b1b] mb-1">
+                            <i data-lucide="award" class="w-7 h-7"></i>
+                        </div>
+                        <h3 class="text-xs font-bold text-gray-800">Exam Quiz Complete!</h3>
+                        <p class="text-[11px] text-gray-500">Here's how you scored on this study material:</p>
+                        <div class="text-3xl font-bold text-[#b31b1b] font-mono animate-pulse" id="quiz-final-score">
+                            80%
+                        </div>
+                        <p id="quiz-eval-text" class="text-[11px] font-serif text-gray-600 italic">Excellent job! You are grasping the core concepts extremely well.</p>
+                        <div class="flex w-full gap-2 mt-4">
+                            <button onclick="retryCurrentQuiz()" class="flex-1 border border-gray-200 hover:bg-gray-50 text-gray-700 text-[11px] py-2 rounded font-semibold transition">
+                                Retry Quiz
+                            </button>
+                            <button onclick="generateQuizFromAI()" class="flex-1 bg-gray-800 hover:bg-black text-white text-[11px] py-2 rounded font-semibold transition">
+                                New Quiz
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </aside>
+
+    </div>
+
+    <!-- MAIN NOTIFICATION/TOAST OVERLAY -->
+    <div id="toast-container" class="sans-font fixed bottom-5 left-1/2 -translate-x-1/2 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- UI JAVASCRIPT LOGIC -->
+    <script>
+        // Global State variables
+        let geminiApiKey = "";
+        let isConnected = false;
+        let documents = []; // Array of object matching: { id, filename, size, textContent, rawData, selected: true }
+        let chatHistory = []; // Array of { role: 'user' | 'model', parts: [{ text: string }] }
+        let selectedDocIdForViewer = null;
+
+        // Interactive sidebar toggles state
+        let leftSidebarOpen = true;
+        let rightSidebarOpen = true;
+
+        // PDF rendering state
+        let currentPdfDoc = null;
+        let currentPageNum = 1;
+        let pdfScale = 1.0; // Dynamic scale adjustment
+
+        // INTERACTIVE STUDY SUITE STATE
+        let activeTab = 'chat';
+        let flashcardsList = [];
+        let currentFlashcardIndex = 0;
+        let flashcardFlipped = false;
+
+        let quizList = [];
+        let currentQuizIndex = 0;
+        let quizSelectedAnswerIdx = null; // null if not answered yet
+        let quizScore = 0;
+
+        // On Load initialization
+        window.addEventListener('DOMContentLoaded', () => {
+            // Render icons
+            lucide.createIcons();
+            
+            // Check local storage for pre-existing key (convenience)
+            const savedKey = localStorage.getItem('study_buddy_gemini_key');
+            if (savedKey) {
+                document.getElementById('api-key-input').value = savedKey;
+                geminiApiKey = savedKey;
+                testApiKeyAndSetStatus(savedKey);
+            }
+        });
+
+        // Tab switcher controller
+        function switchTab(tabId) {
+            activeTab = tabId;
+            const tabs = ['chat', 'flashcards', 'quiz'];
+            
+            tabs.forEach(t => {
+                const button = document.getElementById(`tab-${t}`);
+                const panel = document.getElementById(`panel-${t}`);
+                
+                if (t === tabId) {
+                    button.className = "flex-1 py-2.5 text-center border-b-2 border-[#b31b1b] text-gray-900 flex items-center justify-center gap-1.5 transition";
+                    panel.classList.remove('hidden');
+                    panel.classList.add('flex');
+                } else {
+                    button.className = "flex-1 py-2.5 text-center border-b-2 border-transparent hover:text-gray-800 flex items-center justify-center gap-1.5 transition";
+                    panel.classList.remove('flex');
+                    panel.classList.add('hidden');
+                }
+            });
+
+            // Re-render matching cards/states
+            if (tabId === 'flashcards' && flashcardsList.length > 0) {
+                renderFlashcard();
+            } else if (tabId === 'quiz' && quizList.length > 0 && currentQuizIndex < quizList.length) {
+                renderQuizQuestion();
+            }
+        }
+
+        // Debounced Window Resize helper for PDF Canvas scale adjustment
+        let resizeTimeout;
+        window.addEventListener('resize', () => {
+            clearTimeout(resizeTimeout);
+            resizeTimeout = setTimeout(() => {
+                if (selectedDocIdForViewer && currentPdfDoc) {
+                    renderPdfPage(currentPageNum);
+                }
+            }, 250);
+        });
+
+        // Sidebar toggle functions to maximize PDF reading view area
+        function toggleLeftSidebar() {
+            const sidebar = document.getElementById('left-sidebar');
+            const icon = document.getElementById('toggle-library-icon');
+            leftSidebarOpen = !leftSidebarOpen;
+            if (leftSidebarOpen) {
+                sidebar.classList.remove('w-0', 'overflow-hidden', 'opacity-0', 'border-r-0');
+                sidebar.classList.add('w-64', 'lg:w-72');
+                icon.classList.remove('text-[#b31b1b]');
+            } else {
+                sidebar.classList.remove('w-64', 'lg:w-72');
+                sidebar.classList.add('w-0', 'overflow-hidden', 'opacity-0', 'border-r-0');
+                icon.classList.add('text-[#b31b1b]');
+            }
+            // Trigger PDF canvas scaling re-calculation after animations complete
+            setTimeout(() => {
+                if (currentPdfDoc) renderPdfPage(currentPageNum);
+            }, 350);
+        }
+
+        function toggleRightSidebar() {
+            const sidebar = document.getElementById('right-sidebar');
+            const icon = document.getElementById('toggle-chat-icon');
+            rightSidebarOpen = !rightSidebarOpen;
+            if (rightSidebarOpen) {
+                sidebar.classList.remove('w-0', 'overflow-hidden', 'opacity-0', 'border-l-0');
+                sidebar.classList.add('w-80', 'lg:w-[380px]');
+                icon.classList.remove('text-[#b31b1b]');
+            } else {
+                sidebar.classList.remove('w-80', 'lg:w-[380px]');
+                sidebar.classList.add('w-0', 'overflow-hidden', 'opacity-0', 'border-l-0');
+                icon.classList.add('text-[#b31b1b]');
+            }
+            // Trigger PDF canvas scaling re-calculation after animations complete
+            setTimeout(() => {
+                if (currentPdfDoc) renderPdfPage(currentPageNum);
+            }, 350);
+        }
+
+        // Toast feedback engine
+        function showNotification(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            toast.className = `flex items-center space-x-2 px-4 py-2.5 rounded shadow-lg text-xs font-semibold text-white transition-all transform translate-y-2 opacity-0 pointer-events-auto max-w-sm ${
+                type === 'error' ? 'bg-red-600' : type === 'success' ? 'bg-green-600' : 'bg-gray-800'
+            }`;
+            
+            const icon = type === 'error' ? 'alert-triangle' : type === 'success' ? 'check-circle' : 'info';
+            toast.innerHTML = `<i data-lucide="${icon}" class="w-4 h-4 shrink-0"></i> <span>${message}</span>`;
+            
+            container.appendChild(toast);
+            lucide.createIcons();
+
+            // Animate In
+            setTimeout(() => {
+                toast.classList.remove('translate-y-2', 'opacity-0');
+            }, 10);
+
+            // Animate Out & Remove
+            setTimeout(() => {
+                toast.classList.add('opacity-0');
+                setTimeout(() => {
+                    toast.remove();
+                }, 300);
+            }, 4000);
+        }
+
+        // Test API Key validity
+        async function testApiKeyAndSetStatus(keyToTest) {
+            updateStatusDot('evaluating');
+            try {
+                // Using a model info endpoint as a lighter connection test
+                const testUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash?key=${keyToTest}`;
+                const response = await fetch(testUrl, {
+                    method: 'GET'
+                });
+
+                if (response.ok) {
+                    // Valid!
+                    geminiApiKey = keyToTest;
+                    localStorage.setItem('study_buddy_gemini_key', keyToTest);
+                    isConnected = true;
+                    updateStatusUI(true);
+                    showNotification("Connected successfully to Gemini 2.5 Flash API", "success");
+                } else {
+                    const errDetail = await response.json();
+                    throw new Error(errDetail.error?.message || "Invalid API Key - Please check your key");
+                }
+            } catch(e) {
+                console.error(e);
+                updateStatusUI(false);
+                showNotification(`API Authentication failed: ${e.message}`, "error");
+            }
+        }
+
+        // Action when "Connect" button is pressed
+        function connectAPI() {
+            const inputVal = document.getElementById('api-key-input').value.trim();
+            if (!inputVal) {
+                showNotification("Please paste a valid Gemini API Key first", "error");
+                return;
+            }
+            testApiKeyAndSetStatus(inputVal);
+        }
+
+        // Action when "Disconnect" button is pressed
+        function disconnectAPI() {
+            geminiApiKey = "";
+            localStorage.removeItem('study_buddy_gemini_key');
+            isConnected = false;
+            updateStatusUI(false);
+            showNotification("Gemini API disconnected", "info");
+        }
+
+        // Visual feedback state changes
+        function updateStatusDot(state) {
+            const dot = document.getElementById('status-dot');
+            const text = document.getElementById('status-text');
+            if (state === 'evaluating') {
+                dot.className = "w-3 h-3 rounded-full bg-yellow-500 animate-spin";
+                text.textContent = "Connecting...";
+            }
+        }
+
+        function updateStatusUI(connected) {
+            const dot = document.getElementById('status-dot');
+            const text = document.getElementById('status-text');
+            const disconnectBtn = document.getElementById('btn-disconnect');
+            const connectBtn = document.getElementById('btn-connect');
+
+            if (connected) {
+                dot.className = "w-3 h-3 rounded-full bg-green-500 animate-pulse";
+                text.textContent = "CONNECTED";
+                disconnectBtn.disabled = false;
+                disconnectBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+                disconnectBtn.classList.add('hover:bg-red-500', 'hover:text-white', 'border-red-400');
+                
+                connectBtn.classList.add('bg-green-700', 'hover:bg-green-800');
+                connectBtn.innerHTML = `<span>Re-test</span>`;
+            } else {
+                dot.className = "w-3 h-3 rounded-full bg-red-500 animate-pulse";
+                text.textContent = "DISCONNECTED";
+                disconnectBtn.disabled = true;
+                disconnectBtn.classList.add('opacity-50', 'cursor-not-allowed');
+                disconnectBtn.classList.remove('hover:bg-red-500', 'hover:text-white', 'border-red-400');
+                
+                connectBtn.className = "bg-[#222222] hover:bg-black text-white text-xs font-semibold px-3 py-1.5 rounded transition-all flex items-center space-x-1.5 shadow-sm";
+                connectBtn.innerHTML = `<span>Connect</span>`;
+            }
+        }
+
+        // Handle PDF.js file loading
+        async function handlePDFUpload(event) {
+            const files = event.target.files;
+            if (!files || files.length === 0) return;
+
+            showNotification(`Processing ${files.length} document(s)... Please wait.`, "info");
+
+            for (let i = 0; i < files.length; i++) {
+                const file = files[i];
+                if (file.type !== "application/pdf") {
+                    showNotification(`Skipped "${file.name}" because it is not a valid PDF file.`, "error");
+                    continue;
+                }
+
+                try {
+                    const fileReader = new FileReader();
+                    fileReader.onload = async function() {
+                        const typedarray = new Uint8Array(this.result);
+                        try {
+                            const pdf = await pdfjsLib.getDocument(typedarray).promise;
+                            let fullText = "";
+                            
+                            const numPages = pdf.numPages;
+                            for (let pNo = 1; pNo <= numPages; pNo++) {
+                                const page = await pdf.getPage(pNo);
+                                const textContent = await page.getTextContent();
+                                const textItems = textContent.items.map(item => item.str);
+                                fullText += textItems.join(" ") + "\n";
+                            }
+
+                            const wordCount = fullText.split(/\s+/).filter(w => w.length > 0).length;
+                            const newDoc = {
+                                id: 'doc_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7),
+                                filename: file.name,
+                                size: formatBytes(file.size),
+                                textContent: fullText,
+                                rawData: typedarray, 
+                                wordCount: wordCount,
+                                selected: true
+                            };
+
+                            documents.push(newDoc);
+                            renderDocumentList();
+                            showNotification(`Loaded "${file.name}" successfully (${wordCount} words)`, "success");
+                            viewDocument(newDoc.id);
+
+                        } catch (pdfErr) {
+                            showNotification(`Failed to read PDF structure of "${file.name}".`, "error");
+                            console.error(pdfErr);
+                        }
+                    };
+                    fileReader.readAsArrayBuffer(file);
+
+                } catch (e) {
+                    showNotification(`Error uploading "${file.name}": ${e.message}`, "error");
+                }
+            }
+            event.target.value = "";
+        }
+
+        // Simple formatter utility for byte sizing
+        function formatBytes(bytes, decimals = 2) {
+            if (!+bytes) return '0 Bytes'
+            const k = 1024
+            const dm = decimals < 0 ? 0 : decimals
+            const sizes = ['Bytes', 'KB', 'MB', 'GB']
+            const i = Math.floor(Math.log(bytes) / Math.log(k))
+            return `${parseFloat((bytes / Math.pow(k, i)).toFixed(dm))} ${sizes[i]}`
+        }
+
+        // Render Document List in Left Sidebar
+        function renderDocumentList() {
+            const container = document.getElementById('document-list-container');
+            const emptyState = document.getElementById('no-documents-state');
+            
+            const children = Array.from(container.children);
+            children.forEach(c => {
+                if (c.id !== 'no-documents-state') c.remove();
+            });
+
+            if (documents.length === 0) {
+                emptyState.style.display = "block";
+                updateStats(0, 0);
+                return;
+            }
+
+            emptyState.style.display = "none";
+
+            let totalWords = 0;
+            documents.forEach(doc => {
+                if (doc.selected) {
+                    totalWords += doc.wordCount;
+                }
+
+                const docEl = document.createElement('div');
+                const isViewing = selectedDocIdForViewer === doc.id;
+                
+                docEl.className = `group flex flex-col p-3 rounded border transition-all relative ${
+                    isViewing 
+                    ? 'bg-red-50/50 border-red-300 shadow-sm animate-fade-in' 
+                    : 'bg-white hover:bg-gray-50 border-gray-200'
+                }`;
+
+                docEl.innerHTML = `
+                    <div class="flex items-start justify-between">
+                        <div class="flex items-start space-x-2.5 max-w-[80%] min-w-0">
+                            <input 
+                                type="checkbox" 
+                                ${doc.selected ? 'checked' : ''} 
+                                onclick="toggleDocumentSelection('${doc.id}', event)"
+                                class="mt-1 rounded text-[#b31b1b] focus:ring-[#b31b1b] cursor-pointer h-3.5 w-3.5 shrink-0"
+                            />
+                            <div class="cursor-pointer min-w-0" onclick="viewDocument('${doc.id}')">
+                                <h4 class="text-xs font-bold text-gray-800 break-words group-hover:text-[#b31b1b] line-clamp-2 leading-relaxed" title="${doc.filename}">
+                                    ${doc.filename}
+                                </h4>
+                                <div class="flex items-center space-x-2 mt-1 text-[10px] text-gray-400 font-mono">
+                                    <span>${doc.size}</span>
+                                    <span>•</span>
+                                    <span>${doc.wordCount} words</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="flex items-center space-x-1 shrink-0">
+                            <button 
+                                onclick="viewDocument('${doc.id}')"
+                                class="p-1 text-gray-400 hover:text-[#b31b1b] rounded"
+                                title="View document in center panel"
+                            >
+                                <i data-lucide="eye" class="w-3.5 h-3.5"></i>
+                            </button>
+                            <button 
+                                onclick="deleteDocument('${doc.id}', event)"
+                                class="p-1 text-gray-400 hover:text-red-500 rounded"
+                                title="Delete document"
+                            >
+                                <i data-lucide="x" class="w-3.5 h-3.5"></i>
+                            </button>
+                        </div>
+                    </div>
+                `;
+
+                container.appendChild(docEl);
+            });
+
+            lucide.createIcons();
+            updateStats(documents.length, totalWords);
+        }
+
+        // Toggle whether document text is included in active prompt context
+        function toggleDocumentSelection(id, event) {
+            event.stopPropagation();
+            const doc = documents.find(d => d.id === id);
+            if (doc) {
+                doc.selected = !doc.selected;
+                renderDocumentList();
+                showNotification(`"${doc.filename}" is now ${doc.selected ? 'included in' : 'excluded from'} study context.`);
+            }
+        }
+
+        // Selection Utility Helpers
+        function selectAllDocuments(status) {
+            documents.forEach(d => d.selected = status);
+            renderDocumentList();
+            showNotification(status ? "All materials are selected for study context" : "Context cleared");
+        }
+
+        // Update active stats totals
+        function updateStats(totalDocs, totalWords) {
+            document.getElementById('stats-total-docs').textContent = totalDocs;
+            document.getElementById('stats-total-words').textContent = totalWords.toLocaleString();
+        }
+
+        // Delete loaded document
+        function deleteDocument(id, event) {
+            event.stopPropagation();
+            const docIndex = documents.findIndex(d => d.id === id);
+            if (docIndex > -1) {
+                documents.splice(docIndex, 1);
+                
+                if (selectedDocIdForViewer === id) {
+                    selectedDocIdForViewer = null;
+                    resetViewerToEmpty();
+                }
+
+                renderDocumentList();
+                showNotification(`Deleted material reference`);
+            }
+        }
+
+        // Load document into the Center Canvas Viewer (Sandbox Proof)
+        async function viewDocument(id) {
+            const doc = documents.find(d => d.id === id);
+            if (!doc) return;
+
+            selectedDocIdForViewer = id;
+            
+            const titleEl = document.getElementById('viewer-title');
+            titleEl.textContent = doc.filename;
+            titleEl.title = doc.filename; 
+            
+            const viewerEmptyState = document.getElementById('viewer-empty-state');
+            const viewerContainer = document.getElementById('pdf-viewer-container');
+            const navControls = document.getElementById('pdf-navigation-controls');
+
+            viewerEmptyState.style.display = 'none';
+            viewerContainer.style.display = 'flex';
+            navControls.classList.remove('hidden');
+
+            viewerContainer.innerHTML = `
+                <div class="flex flex-col items-center justify-center h-full text-center text-gray-300">
+                    <div class="animate-spin rounded-full h-8 w-8 border-b-2 border-white mb-2"></div>
+                    <span class="text-xs font-mono font-medium">Preparing page preview...</span>
+                </div>
+            `;
+
+            try {
+                currentPdfDoc = await pdfjsLib.getDocument({ data: doc.rawData }).promise;
+                currentPageNum = 1;
+                pdfScale = 1.0; 
+                
+                await renderPdfPage(currentPageNum);
+            } catch (err) {
+                console.error("PDF.js loading error: ", err);
+                viewerContainer.innerHTML = `
+                    <div class="text-center p-4 text-red-400">
+                        <i data-lucide="alert-triangle" class="w-10 h-10 mx-auto mb-2 text-red-500"></i>
+                        <p class="text-xs font-bold">Failed to load canvas view</p>
+                        <p class="text-[10px] opacity-75 mt-1">${err.message}</p>
+                    </div>
+                `;
+                lucide.createIcons();
+            }
+
+            renderDocumentList();
+        }
+
+        // Render PDF page to canvas with Device Pixel Ratio adjustment to guarantee pixel perfect fonts
+        async function renderPdfPage(pageNum) {
+            if (!currentPdfDoc) return;
+
+            const viewerContainer = document.getElementById('pdf-viewer-container');
+            viewerContainer.innerHTML = ''; 
+
+            try {
+                const page = await currentPdfDoc.getPage(pageNum);
+                
+                const canvas = document.createElement('canvas');
+                canvas.className = "shadow-xl border border-gray-400/50 bg-white max-w-full rounded my-auto";
+                viewerContainer.appendChild(canvas);
+
+                const context = canvas.getContext('2d');
+
+                const containerWidth = viewerContainer.clientWidth - 48; 
+                const unscaledViewport = page.getViewport({ scale: 1 });
+                
+                if (pdfScale === 1.0) {
+                    const autoScale = containerWidth / unscaledViewport.width;
+                    pdfScale = Math.min(autoScale, 1.3); 
+                }
+
+                document.getElementById('zoom-indicator').textContent = `${Math.round(pdfScale * 100)}%`;
+
+                const dpr = window.devicePixelRatio || 1;
+                const viewport = page.getViewport({ scale: pdfScale });
+
+                canvas.width = viewport.width * dpr;
+                canvas.height = viewport.height * dpr;
+                canvas.style.width = `${viewport.width}px`;
+                canvas.style.height = `${viewport.height}px`;
+
+                context.scale(dpr, dpr);
+
+                const renderContext = {
+                    canvasContext: context,
+                    viewport: viewport
+                };
+
+                await page.render(renderContext).promise;
+
+                document.getElementById('page-num-indicator').textContent = `Page ${pageNum} of ${currentPdfDoc.numPages}`;
+            } catch (err) {
+                console.error("Page render failed: ", err);
+                viewerContainer.innerHTML = `<span class="text-xs text-red-400">Error rendering page preview</span>`;
+            }
+        }
+
+        // Zoom triggers
+        function zoomIn() {
+            if (pdfScale < 3.0) {
+                pdfScale += 0.15;
+                renderPdfPage(currentPageNum);
+            }
+        }
+
+        function zoomOut() {
+            if (pdfScale > 0.4) {
+                pdfScale -= 0.15;
+                renderPdfPage(currentPageNum);
+            }
+        }
+
+        function resetZoom() {
+            pdfScale = 1.0; 
+            renderPdfPage(currentPageNum);
+        }
+
+        // Navigate pages
+        function nextPage() {
+            if (currentPdfDoc && currentPageNum < currentPdfDoc.numPages) {
+                currentPageNum++;
+                renderPdfPage(currentPageNum);
+            }
+        }
+
+        function prevPage() {
+            if (currentPdfDoc && currentPageNum > 1) {
+                currentPageNum--;
+                renderPdfPage(currentPageNum);
+            }
+        }
+
+        // Reset document viewer state
+        function resetViewerToEmpty() {
+            const titleEl = document.getElementById('viewer-title');
+            titleEl.textContent = "Document Viewer";
+            titleEl.title = "No Document Selected";
+            document.getElementById('viewer-empty-state').style.display = 'block';
+            document.getElementById('pdf-viewer-container').style.display = 'none';
+            document.getElementById('pdf-viewer-container').innerHTML = '';
+            document.getElementById('pdf-navigation-controls').classList.add('hidden');
+            currentPdfDoc = null;
+        }
+
+        // Fullscreen toggle for PDF reading layout comfort
+        function toggleFullscreenViewer() {
+            const viewerContainer = document.getElementById('pdf-viewer-container');
+            if (!selectedDocIdForViewer) {
+                showNotification("Please select a document to view first.", "info");
+                return;
+            }
+
+            if (!document.fullscreenElement) {
+                viewerContainer.requestFullscreen().then(() => {
+                    setTimeout(() => renderPdfPage(currentPageNum), 100);
+                }).catch(err => {
+                    showNotification(`Error enabling fullscreen: ${err.message}`, "error");
+                });
+            } else {
+                document.exitFullscreen();
+            }
+        }
+
+        // Trigger predefined prompt shortcut workflows
+        function triggerQuickCommand(commandTitle) {
+            const inputField = document.getElementById('chat-input');
+            inputField.value = commandTitle;
+            inputField.focus();
+        }
+
+        // Handle text submission event logic
+        function handleChatSubmit(event) {
+            if (event.key === 'Enter' && !event.shiftKey) {
+                event.preventDefault();
+                sendUserPrompt();
+            }
+        }
+
+        // Format model output elegantly
+        function parseModelResponse(text) {
+            let clean = text.replace(/</g, "&lt;").replace(/>/g, "&gt;");
+            
+            const lines = clean.split('\n');
+            let insideTable = false;
+            let formattedLines = [];
+
+            for (let i = 0; i < lines.length; i++) {
+                const line = lines[i];
+                if (line.trim().startsWith('|')) {
+                    if (!insideTable) {
+                        insideTable = true;
+                        formattedLines.push('<div class="overflow-x-auto my-2"><table class="min-w-full text-xs border border-gray-200 divide-y divide-gray-200 font-sans">');
+                    }
+                    
+                    const cells = line.split('|').filter((_, idx) => idx > 0);
+                    if (cells.every(c => c.trim().startsWith('-') || c.trim() === '')) {
+                        continue; 
+                    }
+
+                    formattedLines.push('<tr class="border-b bg-white border-gray-200">');
+                    cells.forEach(cell => {
+                        formattedLines.push(`<td class="px-3 py-2 text-gray-700 border-r border-gray-100">${cell.trim()}</td>`);
+                    });
+                    formattedLines.push('</tr>');
+                } else {
+                    if (insideTable) {
+                        insideTable = false;
+                        formattedLines.push('</table></div>');
+                    }
+                    formattedLines.push(line);
+                }
+            }
+            clean = formattedLines.join('\n');
+
+            clean = clean.replace(/```(\w*)\n([\s\S]*?)```/g, function(match, lang, code) {
+                return `
+                    <div class="my-3 border border-gray-200 rounded overflow-hidden">
+                        <div class="bg-gray-100 px-3 py-1.5 flex justify-between items-center border-b border-gray-200">
+                            <span class="text-[10px] font-mono text-gray-500 uppercase">${lang || 'code'}</span>
+                            <button onclick="copyCodeSnippet(this)" class="text-[10px] text-[#b31b1b] font-semibold hover:underline flex items-center gap-1">
+                                <i data-lucide="copy" class="w-3 h-3"></i> Copy
+                            </button>
+                        </div>
+                        <pre class="p-3 bg-gray-50 text-xs font-mono overflow-x-auto text-gray-800"><code>${code.trim()}</code></pre>
+                    </div>
+                `;
+            });
+
+            clean = clean.replace(/`([^`\n]+)`/g, '<code class="bg-gray-100 px-1 py-0.5 rounded text-[11px] font-mono text-[#b31b1b]">$1</code>');
+            clean = clean.replace(/^\s*-\s+(.+)/gm, '<li class="ml-4 list-disc text-xs text-gray-700 leading-relaxed my-1">$1</li>');
+            clean = clean.replace(/^\s*\*\s+(.+)/gm, '<li class="ml-4 list-disc text-xs text-gray-700 leading-relaxed my-1">$1</li>');
+            clean = clean.replace(/\*\*([^*]+)\*\*/g, '<strong class="font-bold text-gray-900">$1</strong>');
+            clean = clean.replace(/\$([^$\n]+)\$/g, '<span class="italic font-serif bg-[#fbfbf9] px-0.5 border-b border-gray-200">$1</span>');
+
+            return clean;
+        }
+
+        function copyCodeSnippet(button) {
+            const pre = button.parentElement.nextElementSibling;
+            const textToCopy = pre.innerText;
+
+            const tempEl = document.createElement('textarea');
+            tempEl.value = textToCopy;
+            document.body.appendChild(tempEl);
+            tempEl.select();
+            try {
+                document.execCommand('copy');
+                showNotification("Code copied to clipboard!", "success");
+            } catch (err) {
+                showNotification("Failed to copy code text", "error");
+            }
+            document.body.removeChild(tempEl);
+        }
+
+        // Clear local storage and UI chat session 
+        function clearChatHistory() {
+            chatHistory = [];
+            const container = document.getElementById('chat-messages-container');
+            container.innerHTML = `
+                <div class="flex space-x-2.5 max-w-[90%]">
+                    <div class="w-7 h-7 bg-[#b31b1b] text-white rounded-full flex items-center justify-center text-xs font-bold shrink-0">
+                        SB
+                    </div>
+                    <div class="bg-white p-3 rounded-lg border border-gray-100 shadow-sm">
+                        <p class="text-xs text-gray-800 leading-relaxed">
+                            Chat history cleared! Uploaded materials are still indexed in memory. 
+                            Ask me another question.
+                        </p>
+                    </div>
+                </div>
+            `;
+            showNotification("Study Chat session cleared");
+        }
+
+        // Send payload query to Gemini API using study context mapping
+        async function sendUserPrompt() {
+            const chatInput = document.getElementById('chat-input');
+            const prompt = chatInput.value.trim();
+            if (!prompt) return;
+
+            if (!isConnected || !geminiApiKey) {
+                showNotification("Please provide and connect your Gemini API Key in the top right header bar first.", "error");
+                return;
+            }
+
+            appendMessage('user', prompt);
+            chatInput.value = ''; 
+
+            const activeDocs = documents.filter(d => d.selected);
+            let contextPayloadText = "";
+
+            if (activeDocs.length > 0) {
+                contextPayloadText += "You are Study Buddy, an academic personal study partner and interactive tutor. Analyze the following uploaded study materials (textbooks, slides, syllabi, homework sheets, or course guides) to help the student learn:\n\n";
+                activeDocs.forEach((doc, idx) => {
+                    contextPayloadText += `--- START STUDY FILE #${idx + 1} Title: ${doc.filename} ---\n`;
+                    contextPayloadText += `${doc.textContent}\n`;
+                    contextPayloadText += `--- END STUDY FILE #${idx + 1} ---\n\n`;
+                });
+            } else {
+                contextPayloadText += "You are Study Buddy, a supportive study partner. There are no materials currently selected, but answer questions based on general knowledge. Remind them to upload files on the left for tailored guidance.\n\n";
+            }
+
+            const systemPrompt = `
+                ${contextPayloadText}
+                CORE DIRECTIONS:
+                - Maintain an encouraging, supportive, and extremely clear tutor-like tone.
+                - Break explanations down with simple analogies, structured lists, bullet points, or paragraphs.
+                - When explaining complex equations or concepts, make it easy to learn like a friendly classmate or skilled professor would.
+                - Support LaTeX equations and standard Markdown representation.
+                - If facts are not mentioned inside the provided materials, answer using general knowledge but explicitly state that it's outside the provided document. Never make up false content.
+            `;
+
+            chatHistory.push({
+                role: 'user',
+                parts: [{ text: prompt }]
+            });
+
+            const assistantBubbleId = appendTypingIndicator();
+
+            let success = false;
+            let retryDelay = 1000;
+            let responseText = "";
+
+            for (let retry = 0; retry < 5; retry++) {
+                try {
+                    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiApiKey}`;
+                    
+                    const payload = {
+                        contents: chatHistory,
+                        systemInstruction: {
+                            parts: [{ text: systemPrompt }]
+                        }
+                    };
+
+                    const response = await fetch(endpoint, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+
+                    if (!response.ok) {
+                        const err = await response.json();
+                        throw new Error(err.error?.message || "Internal server error connecting to Google API");
+                    }
+
+                    const data = await response.json();
+                    responseText = data.candidates?.[0]?.content?.parts?.[0]?.text || "No legible response returned from model.";
+                    success = true;
+                    break;
+
+                } catch (err) {
+                    console.warn(`Retry ${retry + 1} failed. Retrying in ${retryDelay}ms... Error: ${err.message}`);
+                    await new Promise(resolve => setTimeout(resolve, retryDelay));
+                    retryDelay *= 2; 
+                    if (retry === 4) {
+                        responseText = `❌ **Study Buddy API Error:** ${err.message}. Please verify your API key and connection configuration are active.`;
+                    }
+                }
+            }
+
+            removeTypingIndicator(assistantBubbleId);
+            appendMessage('model', responseText);
+            
+            chatHistory.push({
+                role: 'model',
+                parts: [{ text: responseText }]
+            });
+        }
+
+        // GENERATE FLASHCARDS WORKFLOW (Structured JSON Schema)
+        async function generateFlashcardsFromAI() {
+            if (!isConnected || !geminiApiKey) {
+                showNotification("Please connect your Gemini API Key in the top right first.", "error");
+                return;
+            }
+
+            const activeDocs = documents.filter(d => d.selected);
+            if (activeDocs.length === 0) {
+                showNotification("Please upload and select at least one study document in the library first.", "error");
+                return;
+            }
+
+            // UI view state transitions
+            document.getElementById('flashcards-empty-state').style.display = 'none';
+            document.getElementById('flashcards-active-state').style.display = 'none';
+            document.getElementById('flashcards-loading-state').style.display = 'flex';
+
+            let contextContent = "";
+            activeDocs.forEach(d => {
+                contextContent += `Document: ${d.filename}\nContent:\n${d.textContent}\n\n`;
+            });
+
+            const promptText = `
+                Based on the provided active study materials, extract 8-10 high-yield concept review flashcards designed for active recall study. 
+                Focus on definitions, core concepts, formulas, and key questions a student needs to master.
+                Return your response strictly formatted as a single JSON object.
+                
+                Your output must conform to this schema:
+                {
+                    "flashcards": [
+                        {
+                            "question": "Clear, specific concept question to show on the front of the card",
+                            "answer": "Concise, highly informative answer or explanation to show on the back of the card"
+                        }
+                    ]
+                }
+            `;
+
+            let success = false;
+            let retryDelay = 1000;
+            let jsonString = "";
+
+            for (let retry = 0; retry < 5; retry++) {
+                try {
+                    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiApiKey}`;
+                    
+                    const payload = {
+                        contents: [{
+                            role: "user",
+                            parts: [
+                                { text: contextContent },
+                                { text: promptText }
+                            ]
+                        }],
+                        generationConfig: {
+                            responseMimeType: "application/json",
+                            responseSchema: {
+                                type: "OBJECT",
+                                properties: {
+                                    flashcards: {
+                                        type: "ARRAY",
+                                        items: {
+                                            type: "OBJECT",
+                                            properties: {
+                                                question: { type: "STRING" },
+                                                answer: { type: "STRING" }
+                                            },
+                                            required: ["question", "answer"]
+                                        }
+                                    }
+                                },
+                                required: ["flashcards"]
+                            }
+                        }
+                    };
+
+                    const response = await fetch(endpoint, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+
+                    if (!response.ok) {
+                        const err = await response.json();
+                        throw new Error(err.error?.message || "Invalid API status");
+                    }
+
+                    const data = await response.json();
+                    jsonString = data.candidates?.[0]?.content?.parts?.[0]?.text;
+                    success = true;
+                    break;
+                } catch(e) {
+                    console.warn(`Retry ${retry + 1} to load flashcards failed. Retrying...`, e);
+                    await new Promise(resolve => setTimeout(resolve, retryDelay));
+                    retryDelay *= 2;
+                }
+            }
+
+            document.getElementById('flashcards-loading-state').style.display = 'none';
+
+            if (success && jsonString) {
+                try {
+                    const parsed = JSON.parse(jsonString);
+                    if (parsed.flashcards && parsed.flashcards.length > 0) {
+                        flashcardsList = parsed.flashcards;
+                        currentFlashcardIndex = 0;
+                        flashcardFlipped = false;
+                        
+                        document.getElementById('flashcards-active-state').style.display = 'flex';
+                        renderFlashcard();
+                        showNotification(`Successfully generated ${flashcardsList.length} recall cards!`, "success");
+                        return;
+                    }
+                } catch(err) {
+                    console.error("JSON parsing error: ", err, jsonString);
+                }
+            }
+
+            // Fallback fail state
+            document.getElementById('flashcards-empty-state').style.display = 'flex';
+            showNotification("Failed to generate flashcard data from Gemini. Please try again.", "error");
+        }
+
+        // Render Active Flashcard details
+        function renderFlashcard() {
+            if (flashcardsList.length === 0) return;
+            const card = flashcardsList[currentFlashcardIndex];
+            
+            // Set Text values
+            document.getElementById('flashcard-front-text').textContent = card.question;
+            document.getElementById('flashcard-back-text').textContent = card.answer;
+            
+            // Set Progress Text
+            document.getElementById('flashcard-progress-text').textContent = `Card ${currentFlashcardIndex + 1} of ${flashcardsList.length}`;
+            
+            // Set flipped styling state back to front
+            flashcardFlipped = false;
+            document.getElementById('flashcard-inner').classList.remove('rotate-y-180');
+        }
+
+        // Flip Card Interactive Action
+        function flipFlashcard() {
+            const inner = document.getElementById('flashcard-inner');
+            flashcardFlipped = !flashcardFlipped;
+            if (flashcardFlipped) {
+                inner.classList.add('rotate-y-180');
+            } else {
+                inner.classList.remove('rotate-y-180');
+            }
+        }
+
+        // Slide triggers
+        function nextFlashcard() {
+            if (flashcardsList.length > 0) {
+                currentFlashcardIndex = (currentFlashcardIndex + 1) % flashcardsList.length;
+                renderFlashcard();
+            }
+        }
+
+        function prevFlashcard() {
+            if (flashcardsList.length > 0) {
+                currentFlashcardIndex = (currentFlashcardIndex - 1 + flashcardsList.length) % flashcardsList.length;
+                renderFlashcard();
+            }
+        }
+
+
+        // GENERATE INTERACTIVE QUIZ WORKFLOW (Structured JSON Schema)
+        async function generateQuizFromAI() {
+            if (!isConnected || !geminiApiKey) {
+                showNotification("Please connect your Gemini API Key in the top right first.", "error");
+                return;
+            }
+
+            const activeDocs = documents.filter(d => d.selected);
+            if (activeDocs.length === 0) {
+                showNotification("Please upload and select at least one study document in the library first.", "error");
+                return;
+            }
+
+            // View transitions
+            document.getElementById('quiz-empty-state').style.display = 'none';
+            document.getElementById('quiz-active-state').style.display = 'none';
+            document.getElementById('quiz-results-state').style.display = 'none';
+            document.getElementById('quiz-loading-state').style.display = 'flex';
+
+            let contextContent = "";
+            activeDocs.forEach(d => {
+                contextContent += `Document: ${d.filename}\nContent:\n${d.textContent}\n\n`;
+            });
+
+            const promptText = `
+                Based on the provided active study materials, generate 5 challenging, high-yield practice multiple-choice questions (MCQs) designed to test deep concept comprehension.
+                Each question should feature exactly 4 unique choices, with only 1 correct answer.
+                Return your response strictly formatted as a single JSON object.
+                
+                Your output must conform to this schema:
+                {
+                    "quiz": [
+                        {
+                            "question": "A complete, clear multiple choice question based on key facts inside the study document",
+                            "options": [
+                                "Option A text",
+                                "Option B text",
+                                "Option C text",
+                                "Option D text"
+                            ],
+                            "correctIndex": 0, // Must be 0, 1, 2, or 3 representing the index of the correct answer
+                            "explanation": "A complete, supportive paragraph explaining why that option is correct and why the other options are wrong."
+                        }
+                    ]
+                }
+            `;
+
+            let success = false;
+            let retryDelay = 1000;
+            let jsonString = "";
+
+            for (let retry = 0; retry < 5; retry++) {
+                try {
+                    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiApiKey}`;
+                    
+                    const payload = {
+                        contents: [{
+                            role: "user",
+                            parts: [
+                                { text: contextContent },
+                                { text: promptText }
+                            ]
+                        }],
+                        generationConfig: {
+                            responseMimeType: "application/json",
+                            responseSchema: {
+                                type: "OBJECT",
+                                properties: {
+                                    quiz: {
+                                        type: "ARRAY",
+                                        items: {
+                                            type: "OBJECT",
+                                            properties: {
+                                                question: { type: "STRING" },
+                                                options: {
+                                                    type: "ARRAY",
+                                                    items: { type: "STRING" }
+                                                },
+                                                correctIndex: { type: "INTEGER" },
+                                                explanation: { type: "STRING" }
+                                            },
+                                            required: ["question", "options", "correctIndex", "explanation"]
+                                        }
+                                    }
+                                },
+                                required: ["quiz"]
+                            }
+                        }
+                    };
+
+                    const response = await fetch(endpoint, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+
+                    if (!response.ok) {
+                        const err = await response.json();
+                        throw new Error(err.error?.message || "Invalid API status");
+                    }
+
+                    const data = await response.json();
+                    jsonString = data.candidates?.[0]?.content?.parts?.[0]?.text;
+                    success = true;
+                    break;
+                } catch(e) {
+                    console.warn(`Retry ${retry + 1} to generate quiz failed. Retrying...`, e);
+                    await new Promise(resolve => setTimeout(resolve, retryDelay));
+                    retryDelay *= 2;
+                }
+            }
+
+            document.getElementById('quiz-loading-state').style.display = 'none';
+
+            if (success && jsonString) {
+                try {
+                    const parsed = JSON.parse(jsonString);
+                    if (parsed.quiz && parsed.quiz.length > 0) {
+                        quizList = parsed.quiz;
+                        currentQuizIndex = 0;
+                        quizSelectedAnswerIdx = null;
+                        quizScore = 0;
+
+                        document.getElementById('quiz-active-state').style.display = 'block';
+                        renderQuizQuestion();
+                        showNotification("Exam Quiz drafted successfully!", "success");
+                        return;
+                    }
+                } catch(err) {
+                    console.error("JSON parsing error: ", err, jsonString);
+                }
+            }
+
+            document.getElementById('quiz-empty-state').style.display = 'flex';
+            showNotification("Failed to generate test questions. Please try again.", "error");
+        }
+
+        // Render Active Quiz Question card
+        function renderQuizQuestion() {
+            if (quizList.length === 0) return;
+            const q = quizList[currentQuizIndex];
+
+            // Render Header indicators
+            document.getElementById('quiz-q-current').textContent = currentQuizIndex + 1;
+            document.getElementById('quiz-q-total').textContent = quizList.length;
+            document.getElementById('quiz-score-badge').textContent = `Score: ${quizScore}`;
+
+            // Set Text
+            document.getElementById('quiz-question-text').textContent = q.question;
+
+            // Render Options
+            const container = document.getElementById('quiz-options-container');
+            container.innerHTML = '';
+            quizSelectedAnswerIdx = null;
+
+            q.options.forEach((opt, idx) => {
+                const btn = document.createElement('button');
+                btn.className = "w-full text-left p-3 border border-gray-200 rounded-lg text-xs font-semibold bg-white hover:bg-gray-50 hover:border-gray-300 transition-all focus:outline-none flex items-start gap-2.5";
+                btn.innerHTML = `
+                    <span class="w-5 h-5 rounded-full border border-gray-300 flex items-center justify-center text-[10px] bg-gray-50 text-gray-500 font-bold shrink-0">${String.fromCharCode(65 + idx)}</span>
+                    <span class="leading-relaxed text-gray-700">${opt}</span>
+                `;
+                btn.onclick = () => selectQuizOption(idx);
+                container.appendChild(btn);
+            });
+
+            // Hide explanation & Next button
+            document.getElementById('quiz-explanation-box').style.display = 'none';
+            document.getElementById('btn-quiz-next').style.display = 'none';
+        }
+
+        // Interactive Grading logic
+        function selectQuizOption(optionIdx) {
+            if (quizSelectedAnswerIdx !== null) return; // already answered
+            quizSelectedAnswerIdx = optionIdx;
+
+            const q = quizList[currentQuizIndex];
+            const correctIdx = q.correctIndex;
+            const isCorrect = optionIdx === correctIdx;
+
+            if (isCorrect) quizScore++;
+
+            // Select all buttons in option list
+            const container = document.getElementById('quiz-options-container');
+            const buttons = container.children;
+
+            // Stylize option highlights
+            for (let i = 0; i < buttons.length; i++) {
+                const btn = buttons[i];
+                btn.onclick = null; // disable clicks
+                const numBubble = btn.querySelector('span');
+
+                if (i === correctIdx) {
+                    btn.className = "w-full text-left p-3 border-2 border-green-500 rounded-lg text-xs font-semibold bg-green-50/20 text-green-800 transition-all flex items-start gap-2.5";
+                    numBubble.className = "w-5 h-5 rounded-full flex items-center justify-center text-[10px] bg-green-500 text-white font-bold shrink-0";
+                } else if (i === optionIdx) {
+                    btn.className = "w-full text-left p-3 border-2 border-red-500 rounded-lg text-xs font-semibold bg-red-50/20 text-red-800 transition-all flex items-start gap-2.5";
+                    numBubble.className = "w-5 h-5 rounded-full flex items-center justify-center text-[10px] bg-red-500 text-white font-bold shrink-0";
+                } else {
+                    btn.className = "w-full text-left p-3 border border-gray-200 rounded-lg text-xs font-semibold bg-gray-50 opacity-60 transition-all flex items-start gap-2.5";
+                }
+            }
+
+            // Display Explanation Box
+            const expBox = document.getElementById('quiz-explanation-box');
+            const expTitle = document.getElementById('quiz-status-title');
+            const expText = document.getElementById('quiz-explanation-text');
+
+            expBox.style.display = 'block';
+            expText.textContent = q.explanation;
+
+            if (isCorrect) {
+                expTitle.textContent = "Correct Answer!";
+                expTitle.className = "text-[11px] font-bold text-green-700 mb-1";
+                expBox.className = "bg-green-50/10 border border-green-200 rounded-lg p-3.5 mt-3 animate-fade-in";
+            } else {
+                expTitle.textContent = "Incorrect Choice";
+                expTitle.className = "text-[11px] font-bold text-red-700 mb-1";
+                expBox.className = "bg-red-50/10 border border-red-200 rounded-lg p-3.5 mt-3 animate-fade-in";
+            }
+
+            // Display Next button
+            document.getElementById('btn-quiz-next').style.display = 'flex';
+        }
+
+        // Progression logic
+        function nextQuizQuestion() {
+            if (currentQuizIndex < quizList.length - 1) {
+                currentQuizIndex++;
+                renderQuizQuestion();
+            } else {
+                // Completed All questions! Display results
+                document.getElementById('quiz-active-state').style.display = 'none';
+                document.getElementById('quiz-results-state').style.display = 'flex';
+
+                const percent = Math.round((quizScore / quizList.length) * 100);
+                document.getElementById('quiz-final-score').textContent = `${percent}%`;
+
+                const evalEl = document.getElementById('quiz-eval-text');
+                if (percent === 100) {
+                    evalEl.textContent = "Master class performance! You've completely grasped these study slides.";
+                } else if (percent >= 80) {
+                    evalEl.textContent = "Outstanding job! Your active concept retention is strong.";
+                } else if (percent >= 60) {
+                    evalEl.textContent = "Good progress. Skim the active viewer documents once more to lock in details.";
+                } else {
+                    evalEl.textContent = "Great practice! Let's retry this set of questions to reinforce learning.";
+                }
+            }
+        }
+
+        // Retry Quiz details
+        function retryCurrentQuiz() {
+            currentQuizIndex = 0;
+            quizScore = 0;
+            quizSelectedAnswerIdx = null;
+
+            document.getElementById('quiz-results-state').style.display = 'none';
+            document.getElementById('quiz-active-state').style.display = 'block';
+            renderQuizQuestion();
+        }
+
+        // DOM dynamic rendering of messages
+        function appendMessage(role, text) {
+            const container = document.getElementById('chat-messages-container');
+            const messageRow = document.createElement('div');
+            
+            if (role === 'user') {
+                messageRow.className = "flex justify-end max-w-[90%] ml-auto";
+                messageRow.innerHTML = `
+                    <div class="bg-gray-800 text-white p-3 rounded-lg border border-gray-700 shadow-sm text-xs leading-relaxed break-words font-sans">
+                        ${text.replace(/\n/g, '<br>')}
+                    </div>
+                `;
+            } else {
+                messageRow.className = "flex space-x-2.5 max-w-[90%]";
+                messageRow.innerHTML = `
+                    <div class="w-7 h-7 bg-[#b31b1b] text-white rounded-full flex items-center justify-center text-xs font-bold shrink-0">
+                        SB
+                    </div>
+                    <div class="bg-white p-3 rounded-lg border border-gray-100 shadow-sm text-xs leading-relaxed text-gray-800 flex-1 font-sans">
+                        ${parseModelResponse(text)}
+                    </div>
+                `;
+            }
+
+            container.appendChild(messageRow);
+            lucide.createIcons();
+            container.scrollTop = container.scrollHeight;
+        }
+
+        // Typing dynamic elements
+        function appendTypingIndicator() {
+            const container = document.getElementById('chat-messages-container');
+            const bubbleId = 'typing_' + Date.now();
+            const messageRow = document.createElement('div');
+            messageRow.id = bubbleId;
+            messageRow.className = "flex space-x-2.5 max-w-[90%]";
+            messageRow.innerHTML = `
+                <div class="w-7 h-7 bg-[#b31b1b] text-white rounded-full flex items-center justify-center text-xs font-bold shrink-0">
+                    SB
+                </div>
+                <div class="bg-white p-3.5 rounded-lg border border-gray-100 shadow-sm flex items-center space-x-1.5 shrink-0">
+                    <div class="typing-indicator flex items-center">
+                        <span></span>
+                        <span></span>
+                        <span></span>
+                    </div>
+                </div>
+            `;
+            container.appendChild(messageRow);
+            container.scrollTop = container.scrollHeight;
+            return bubbleId;
+        }
+
+        function removeTypingIndicator(bubbleId) {
+            const el = document.getElementById(bubbleId);
+            if (el) el.remove();
+        }
+    </script>
+</body>
+</html>
